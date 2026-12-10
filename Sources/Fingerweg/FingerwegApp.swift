@@ -81,8 +81,9 @@ final class FingerwegDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         if enabled, !blackout.isShown, hitStreak >= triggerFrames {
-            blackout.show()
-            defaults.set(defaults.integer(forKey: todayKey) + 1, forKey: todayKey)
+            let count = defaults.integer(forKey: todayKey) + 1
+            defaults.set(count, forKey: todayKey)
+            blackout.show(count: count)
             releaseTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.releaseIfClear() }
             }
@@ -150,6 +151,7 @@ final class FingerwegDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         toggle.state = enabled ? .on : .off
         menu.addItem(toggle)
         menu.addItem(item("Monitor öffnen", #selector(openMonitor)))
+        menu.addItem(item("Schwarzbild testen", #selector(previewBlackout)))
         menu.addItem(.separator())
 
         let cameraMenu = NSMenu()
@@ -205,6 +207,15 @@ final class FingerwegDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         monitor.show()
         camera.setWantsImage(true)
         updateCamera()
+    }
+
+    @objc private func previewBlackout() {
+        guard !blackout.isShown else { return }
+        blackout.show(count: defaults.integer(forKey: todayKey))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let self, self.releaseTimer == nil else { return }
+            self.blackout.hide()
+        }
     }
 
     @objc private func selectCamera(_ sender: NSMenuItem) {

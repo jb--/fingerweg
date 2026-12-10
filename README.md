@@ -3,7 +3,7 @@
 Fingerweg ist eine macOS-Menüleisten-App, die dir abgewöhnt, mit den Händen an
 Gesicht, Haare, Hinterkopf oder Mund zu gehen. Sie beobachtet dich über die
 Kamera. Bleibt eine Hand gut 0,3 Sekunden am Kopf, werden alle Bildschirme
-schwarz. Nimmst du die Hand weg, kommt das Bild nach 0,8 Sekunden zurück.
+schwarz und zeigen einen von 50 Sprüchen. Nimmst du die Hand weg, kommt das Bild nach 0,8 Sekunden zurück.
 Die Bilder werden nur lokal mit Apples Vision-Framework ausgewertet und nie
 gespeichert.
 
@@ -30,6 +30,7 @@ signiert ist, kann macOS nach einem Neubau erneut fragen.
   (türkis), Handpunkte (gelb) und die auslösenden Punkte (rot). Das Fenster
   liegt über dem Schwarz, damit du auch während einer Auslösung siehst, was
   passiert.
+- **Schwarzbild testen** zeigt das Schwarzbild drei Sekunden lang.
 - **Kamera** wählt die Kamera.
 - **Kopfzone** legt fest, wie weit die Zone über das Gesicht hinaus für Haare,
   Ohren und Kinn reicht.
