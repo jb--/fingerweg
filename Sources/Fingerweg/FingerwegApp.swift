@@ -22,6 +22,7 @@ final class FingerwegDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Seconds without a hand at the head before the screen comes back.
     private let releaseDelay = 0.8
     private let zones: [(String, Double)] = [("Klein", 0.7), ("Normal", 1), ("Groß", 1.4)]
+    private let lockTimes = [10, 30, 60, 120, 300]
 
     private let defaults = UserDefaults.standard
     private let camera = Camera()
@@ -30,11 +31,26 @@ final class FingerwegDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private var hitStreak = 0
     private var lastTouch: Date?
-    private var releaseTimer: Timer?
+    /// A hand was at a head and the screen stays black until it has been away for `releaseDelay`.
+    private var touchLocked = false
+    private var previewUntil: Date?
+    private var headcount = Headcount()
+    private var people = 0
+    private var tick: Timer?
 
     private var enabled: Bool {
         get { defaults.object(forKey: "enabled") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "enabled") }
+    }
+
+    private var tvMode: Bool {
+        get { defaults.bool(forKey: "tv-mode") }
+        set { defaults.set(newValue, forKey: "tv-mode") }
+    }
+
+    private var lockSeconds: Int {
+        let seconds = defaults.integer(forKey: "lock-seconds")
+        return lockTimes.contains(seconds) ? seconds : 30
     }
 
     private var settings: DetectorSettings {
@@ -64,6 +80,9 @@ final class FingerwegDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.updateCamera()
         }
         updateCamera()
+        tick = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.evaluate() }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -74,38 +93,80 @@ final class FingerwegDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func handle(_ sighting: Sighting) {
         let analysis = Detector.analyze(sighting, settings: settings)
+        people = analysis.heads.count
         if analysis.touching {
             hitStreak += 1
             lastTouch = Date()
         } else {
             hitStreak = 0
         }
-
-        if enabled, !blackout.isShown, hitStreak >= triggerFrames {
-            let count = defaults.integer(forKey: todayKey) + 1
-            defaults.set(count, forKey: todayKey)
-            blackout.show(count: count)
-            releaseTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.releaseIfClear() }
-            }
-        }
-        releaseIfClear()
+        evaluate()
 
         if monitor.isOpen {
-            let state = blackout.isShown ? "SCHWARZ" : (enabled ? "aktiv" : "aus")
-            monitor.update(sighting, analysis: analysis,
-                           status: "Bildschirm: \(state)    heute ertappt: \(defaults.integer(forKey: todayKey))×")
+            monitor.update(sighting, analysis: analysis, status: monitorStatus())
         }
     }
 
-    private func releaseIfClear() {
-        guard blackout.isShown else { return }
-        let clear = lastTouch.map { Date().timeIntervalSince($0) > releaseDelay } ?? true
-        if clear || !enabled {
-            blackout.hide()
-            releaseTimer?.invalidate()
-            releaseTimer = nil
+    /// Decides whether the screen is black. Runs on every frame and on a timer,
+    /// so locks also end when the camera delivers nothing.
+    private func evaluate() {
+        let now = Date()
+        var startedBy: [String]?
+
+        if enabled, !touchLocked, hitStreak >= triggerFrames {
+            touchLocked = true
+            defaults.set(defaults.integer(forKey: todayKey) + 1, forKey: todayKey)
+            startedBy = Sayings.all
         }
+        if touchLocked, !enabled || lastTouch.map({ now.timeIntervalSince($0) > releaseDelay }) ?? true {
+            touchLocked = false
+        }
+
+        if enabled, tvMode {
+            if headcount.update(people: people, now: now, lockSeconds: Double(lockSeconds)), startedBy == nil {
+                startedBy = Sayings.missing
+            }
+        } else if headcount.expected > 0 || headcount.isLocked {
+            headcount.reset()
+        }
+
+        let preview = previewUntil.map { now < $0 } ?? false
+        if !preview { previewUntil = nil }
+        let black = touchLocked || headcount.isLocked || preview
+
+        if black, !blackout.isShown {
+            blackout.show(sayings: startedBy ?? Sayings.all, footer: footer(now: now))
+        } else if black {
+            blackout.setFooter(footer(now: now))
+        } else if blackout.isShown {
+            blackout.hide()
+        }
+    }
+
+    private func footer(now: Date) -> String {
+        if let until = headcount.lockedUntil {
+            let seconds = max(0, Int(until.timeIntervalSince(now).rounded(.up)))
+            return "Weiter, wenn alle zurück sind – spätestens in \(seconds) s"
+        }
+        let count = defaults.integer(forKey: todayKey)
+        switch count {
+        case 0: return "Heute noch keinmal"
+        case 1: return "Heute das erste Mal"
+        default: return "Heute schon \(count)-mal"
+        }
+    }
+
+    private func monitorStatus() -> String {
+        var parts = ["Bildschirm: " + (blackout.isShown ? "SCHWARZ" : (enabled ? "aktiv" : "aus"))]
+        if tvMode {
+            var tv = "TV: \(people)/\(headcount.expected) Personen"
+            if let until = headcount.lockedUntil {
+                tv += ", gesperrt noch \(max(0, Int(until.timeIntervalSinceNow.rounded(.up)))) s"
+            }
+            parts.append(tv)
+        }
+        parts.append("heute ertappt: \(defaults.integer(forKey: todayKey))×")
+        return parts.joined(separator: "    ")
     }
 
     /// Runs the camera while detection is on or the monitor is open.
@@ -117,7 +178,7 @@ final class FingerwegDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
             do {
-                try camera.start(deviceID: defaults.string(forKey: "camera"))
+                try camera.start(deviceID: defaults.string(forKey: "camera"), highResolution: tvMode)
             } catch {
                 showError("Die Kamera konnte nicht gestartet werden.", detail: error.localizedDescription)
             }
@@ -182,6 +243,34 @@ final class FingerwegDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(elbow)
 
         menu.addItem(.separator())
+        let tv = item("TV-Modus", #selector(toggleTVMode))
+        tv.state = tvMode ? .on : .off
+        menu.addItem(tv)
+        if tvMode {
+            let status = NSMenuItem(title: "Personen: \(people) von \(headcount.expected) erwartet", action: nil, keyEquivalent: "")
+            status.isEnabled = false
+            status.indentationLevel = 1
+            menu.addItem(status)
+
+            let recount = item("Neu zählen", #selector(recount))
+            recount.indentationLevel = 1
+            menu.addItem(recount)
+
+            let lockMenu = NSMenu()
+            for seconds in lockTimes {
+                let title = seconds < 60 ? "\(seconds) Sekunden" : seconds == 60 ? "1 Minute" : "\(seconds / 60) Minuten"
+                let entry = item(title, #selector(selectLockTime))
+                entry.representedObject = seconds
+                entry.state = seconds == lockSeconds ? .on : .off
+                lockMenu.addItem(entry)
+            }
+            let lockItem = NSMenuItem(title: "Sperre, wenn wer fehlt", action: nil, keyEquivalent: "")
+            lockItem.submenu = lockMenu
+            lockItem.indentationLevel = 1
+            menu.addItem(lockItem)
+        }
+
+        menu.addItem(.separator())
         let login = item("Bei Anmeldung starten", #selector(toggleLoginItem))
         switch SMAppService.mainApp.status {
         case .enabled: login.state = .on
@@ -207,7 +296,7 @@ final class FingerwegDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleEnabled() {
         enabled.toggle()
         updateIcon()
-        releaseIfClear()
+        evaluate()
         updateCamera()
     }
 
@@ -235,12 +324,24 @@ final class FingerwegDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func previewBlackout() {
-        guard !blackout.isShown else { return }
-        blackout.show(count: defaults.integer(forKey: todayKey))
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
-            guard let self, self.releaseTimer == nil else { return }
-            self.blackout.hide()
-        }
+        previewUntil = Date().addingTimeInterval(3)
+        evaluate()
+    }
+
+    @objc private func toggleTVMode() {
+        tvMode.toggle()
+        headcount.reset()
+        evaluate()
+        updateCamera()
+    }
+
+    @objc private func recount() {
+        headcount.reset()
+        evaluate()
+    }
+
+    @objc private func selectLockTime(_ sender: NSMenuItem) {
+        defaults.set(sender.representedObject as? Int, forKey: "lock-seconds")
     }
 
     @objc private func selectCamera(_ sender: NSMenuItem) {

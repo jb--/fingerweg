@@ -1,6 +1,7 @@
 import AppKit
 
-/// Black windows over every screen, shown while a hand is at the head.
+/// Black windows over every screen, shown while a hand is at the head or,
+/// in TV mode, while someone is missing.
 @MainActor
 final class Blackout {
     static let level = NSWindow.Level.screenSaver
@@ -9,15 +10,23 @@ final class Blackout {
 
     var isShown: Bool { !windows.isEmpty }
 
-    /// Covers every screen with the same random saying. `count` is today's tally.
-    func show(count: Int) {
+    /// Covers every screen with the same saying, picked at random from `sayings`,
+    /// above a small `footer` line.
+    func show(sayings: [String], footer: String) {
         guard windows.isEmpty else { return }
-        let saying = Sayings.all.filter { $0 != lastSaying }.randomElement() ?? Sayings.all[0]
+        let saying = sayings.filter { $0 != lastSaying }.randomElement() ?? sayings.first ?? ""
         lastSaying = saying
-        windows = NSScreen.screens.map { makeWindow(for: $0, saying: saying, count: count) }
+        windows = NSScreen.screens.map { makeWindow(for: $0, saying: saying, footer: footer) }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.15
             for window in windows { window.animator().alphaValue = 1 }
+        }
+    }
+
+    /// Replaces the footer line, for a countdown.
+    func setFooter(_ footer: String) {
+        for window in windows {
+            (window.contentView as? BlackoutView)?.footer = footer
         }
     }
 
@@ -32,7 +41,7 @@ final class Blackout {
         })
     }
 
-    private func makeWindow(for screen: NSScreen, saying: String, count: Int) -> NSWindow {
+    private func makeWindow(for screen: NSScreen, saying: String, footer: String) -> NSWindow {
         let window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.level = Self.level
@@ -40,7 +49,7 @@ final class Blackout {
         window.backgroundColor = .black
         window.alphaValue = 0
         window.hasShadow = false
-        window.contentView = BlackoutView(saying: saying, count: count)
+        window.contentView = BlackoutView(saying: saying, footer: footer)
         window.setFrame(screen.frame, display: false)
         window.orderFrontRegardless()
         return window
@@ -48,16 +57,18 @@ final class Blackout {
 }
 
 /// Near-black page with a warm glow behind an editorial quote:
-/// small spaced caps on top, the saying in large Didot italic, a hairline and the tally.
+/// small spaced caps on top, the saying in large Didot italic, a hairline and a footer.
 private final class BlackoutView: NSView {
     private static let ember = NSColor(red: 1, green: 0.42, blue: 0.24, alpha: 1)
 
     private let saying: String
-    private let count: Int
+    var footer: String {
+        didSet { if footer != oldValue { needsDisplay = true } }
+    }
 
-    init(saying: String, count: Int) {
+    init(saying: String, footer: String) {
         self.saying = saying
-        self.count = count
+        self.footer = footer
         super.init(frame: .zero)
     }
 
@@ -83,7 +94,7 @@ private final class BlackoutView: NSView {
 
         let label = attributed("F I N G E R W E G", font: font("AvenirNextCondensed-DemiBold", 15),
                                color: Self.ember, kern: 4, lineHeight: 1)
-        let tally = attributed(count == 0 ? "Heute noch keinmal" : count == 1 ? "Heute das erste Mal" : "Heute schon \(count)-mal",
+        let tally = attributed(footer,
                                font: font("AvenirNext-Regular", 15),
                                color: NSColor(white: 0.5, alpha: 1), kern: 1.5, lineHeight: 1)
 

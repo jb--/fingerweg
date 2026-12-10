@@ -38,8 +38,9 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         queue.async { self.wantsImage = value }
     }
 
-    /// Starts the camera with the given device, or the built-in one.
-    func start(deviceID: String?) throws {
+    /// Starts the camera with the given device, or the built-in one. `highResolution`
+    /// takes 1280×720 instead of 640×480, for people further from the camera.
+    func start(deviceID: String?, highResolution: Bool = false) throws {
         let devices = Self.devices
         guard let device = devices.first(where: { $0.uniqueID == deviceID })
             ?? devices.first(where: { $0.deviceType == .builtInWideAngleCamera })
@@ -52,9 +53,15 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             if let input { session.removeInput(input) }
             if session.canAddInput(newInput) { session.addInput(newInput) }
             if session.outputs.isEmpty, session.canAddOutput(output) { session.addOutput(output) }
-            session.sessionPreset = session.canSetSessionPreset(.vga640x480) ? .vga640x480 : .medium
             session.commitConfiguration()
             input = newInput
+        }
+        let preset: AVCaptureSession.Preset = highResolution ? .hd1280x720 : .vga640x480
+        let wanted = session.canSetSessionPreset(preset) ? preset : .medium
+        if session.sessionPreset != wanted {
+            session.beginConfiguration()
+            session.sessionPreset = wanted
+            session.commitConfiguration()
         }
         if !session.isRunning {
             queue.async { self.session.startRunning() }

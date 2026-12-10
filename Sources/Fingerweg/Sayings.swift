@@ -51,4 +51,16 @@ enum Sayings {
         "Gewohnheit erkannt. Gewohnheit gestoppt.",
         "Und jetzt: Hände in den Schoß. Ganz würdevoll.",
     ]
+
+    /// Shown in TV mode when someone has left the picture.
+    static let missing = [
+        "Da fehlt wer.",
+        "Niemand verlässt den Raum.",
+        "Zurück aufs Sofa.",
+        "Wir warten. Alle.",
+        "Abhauen gilt nicht.",
+        "Einer fehlt. Wir haben's gesehen.",
+        "Pause gibt's erst, wenn alle da sind.",
+        "Rausmogeln ist auch geschummelt.",
+    ]
 }

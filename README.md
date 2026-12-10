@@ -35,6 +35,15 @@ signiert ist, kann macOS nach einem Neubau erneut fragen.
   liegt über dem Schwarz, damit du auch während einer Auslösung siehst, was
   passiert.
 - **Schwarzbild testen** zeigt das Schwarzbild drei Sekunden lang.
+- **TV-Modus** ist für mehrere Leute vor einem Fernseher. Fingerweg merkt sich,
+  wie viele Personen im Bild sind. Kommt jemand dazu, gilt die größere Zahl nach
+  zwei Sekunden. Fehlt jemand länger als 1,5 Sekunden, wird der Bildschirm
+  schwarz und zeigt einen Countdown. Er wird wieder frei, sobald alle zurück
+  sind, spätestens nach der unter **Sperre, wenn wer fehlt** gewählten Zeit
+  (10 Sekunden bis 5 Minuten, voreingestellt 30 Sekunden). Danach gilt die
+  kleinere Zahl. **Neu zählen** setzt die erwartete Zahl auf die aktuelle. Eine
+  Hand am Kopf macht den Bildschirm auch im TV-Modus schwarz. Die Kamera läuft
+  im TV-Modus in 1280×720, damit auch weiter entfernte Gesichter erkannt werden.
 - **Bei Anmeldung starten** trägt Fingerweg als Anmeldeobjekt ein. Verlangt
   macOS eine Bestätigung, öffnen sich die Systemeinstellungen unter
   Allgemein → Anmeldeobjekte. Richte den Autostart aus der installierten App in
