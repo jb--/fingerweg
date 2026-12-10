@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import ServiceManagement
 
 @main
 @MainActor
@@ -181,6 +182,13 @@ final class FingerwegDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(elbow)
 
         menu.addItem(.separator())
+        let login = item("Bei Anmeldung starten", #selector(toggleLoginItem))
+        switch SMAppService.mainApp.status {
+        case .enabled: login.state = .on
+        case .requiresApproval: login.state = .mixed
+        default: login.state = .off
+        }
+        menu.addItem(login)
         menu.addItem(NSMenuItem(title: "Fingerweg beenden", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
 
@@ -207,6 +215,23 @@ final class FingerwegDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         monitor.show()
         camera.setWantsImage(true)
         updateCamera()
+    }
+
+    @objc private func toggleLoginItem() {
+        let service = SMAppService.mainApp
+        do {
+            switch service.status {
+            case .enabled:
+                try service.unregister()
+            case .requiresApproval:
+                SMAppService.openSystemSettingsLoginItems()
+            default:
+                try service.register()
+                if service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+            }
+        } catch {
+            showError("Der Autostart konnte nicht geändert werden.", detail: error.localizedDescription)
+        }
     }
 
     @objc private func previewBlackout() {

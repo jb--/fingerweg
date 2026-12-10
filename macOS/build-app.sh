@@ -22,3 +22,10 @@ app=.build/Fingerweg.app
 rm -rf "$app"
 mv "$staged_app" "$app"
 printf 'App erstellt: %s\n' "$app"
+
+if [ "${1:-}" = --install ]; then
+    pkill -x Fingerweg 2>/dev/null || true
+    rm -rf /Applications/Fingerweg.app
+    cp -R "$app" /Applications/Fingerweg.app
+    printf 'Installiert: /Applications/Fingerweg.app\n'
+fi

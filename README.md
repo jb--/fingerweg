@@ -17,6 +17,10 @@ Swift 5.9 oder neuer.
 open .build/Fingerweg.app
 ```
 
+Mit `./macOS/build-app.sh --install` landet die App zusätzlich in
+`/Applications` und kann von dort mit `open /Applications/Fingerweg.app`
+gestartet werden. Ein laufendes Fingerweg wird dabei beendet.
+
 Beim ersten Start fragt macOS nach dem Kamerazugriff. Weil die App nur ad hoc
 signiert ist, kann macOS nach einem Neubau erneut fragen.
 
@@ -31,6 +35,10 @@ signiert ist, kann macOS nach einem Neubau erneut fragen.
   liegt über dem Schwarz, damit du auch während einer Auslösung siehst, was
   passiert.
 - **Schwarzbild testen** zeigt das Schwarzbild drei Sekunden lang.
+- **Bei Anmeldung starten** trägt Fingerweg als Anmeldeobjekt ein. Verlangt
+  macOS eine Bestätigung, öffnen sich die Systemeinstellungen unter
+  Allgemein → Anmeldeobjekte. Richte den Autostart aus der installierten App in
+  `/Applications` ein, damit er nicht an `.build` hängt.
 - **Kamera** wählt die Kamera.
 - **Kopfzone** legt fest, wie weit die Zone über das Gesicht hinaus für Haare,
   Ohren und Kinn reicht.
