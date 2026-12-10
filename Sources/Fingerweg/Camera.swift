@@ -4,6 +4,7 @@ import Vision
 
 /// Runs the camera and Vision on a background queue and hands each analysed
 /// frame to `onSighting` on the main queue, about ten times a second.
+/// Faces, hands and body poses are collected for everyone in the picture.
 final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     var onSighting: ((Sighting) -> Void)?
 
@@ -71,24 +72,27 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
 
         let faces = VNDetectFaceRectanglesRequest()
         let hands = VNDetectHumanHandPoseRequest()
-        hands.maximumHandCount = 2
+        hands.maximumHandCount = 8
         let body = VNDetectHumanBodyPoseRequest()
         let handler = VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .up)
         try? handler.perform([faces, hands, body])
 
         var sighting = Sighting()
-        sighting.face = faces.results?.max { $0.boundingBox.area < $1.boundingBox.area }?.boundingBox
+        sighting.faces = (faces.results ?? []).map(\.boundingBox)
         sighting.hands = (hands.results ?? []).map { hand in
             ((try? hand.recognizedPoints(.all)) ?? [:]).values
                 .filter { $0.confidence > 0.3 }
                 .map(\.location)
         }
-        if let pose = body.results?.first, let points = try? pose.recognizedPoints(.all) {
+        sighting.bodies = (body.results ?? []).compactMap { pose in
+            guard let points = try? pose.recognizedPoints(.all) else { return nil }
+            var joints: [Sighting.Joint: CGPoint] = [:]
             for joint in Sighting.Joint.allCases {
                 if let point = points[joint.visionName], point.confidence > 0.3 {
-                    sighting.body[joint] = point.location
+                    joints[joint] = point.location
                 }
             }
+            return joints.isEmpty ? nil : joints
         }
         if wantsImage {
             let image = CIImage(cvPixelBuffer: pixels)
@@ -103,10 +107,6 @@ enum CameraError: LocalizedError {
     case noCamera
 
     var errorDescription: String? { "Es wurde keine Kamera gefunden." }
-}
-
-private extension CGRect {
-    var area: CGFloat { width * height }
 }
 
 private extension Sighting.Joint {

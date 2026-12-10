@@ -48,8 +48,11 @@ signiert ist, kann macOS nach einem Neubau erneut fragen.
 
 ## Erkennung
 
-Pro Bild laufen etwa zehnmal pro Sekunde drei Vision-Anfragen: Gesicht, bis zu
-zwei Hände mit 21 Punkten und die Körperhaltung. Die Kopfzone ist das
+Pro Bild laufen etwa zehnmal pro Sekunde drei Vision-Anfragen: alle Gesichter,
+bis zu acht Hände mit je 21 Punkten und die Körperhaltung aller Personen. Jede
+Person bekommt eine eigene Kopfzone, und es reicht, wenn eine Hand an irgendeinen
+Kopf geht. Hände werden keiner Person zugeordnet, also zählt es auch, wenn jemand
+einer anderen Person an den Kopf fasst. Die Kopfzone ist das
 Gesichtsrechteck, erweitert um Haare, Ohren und Kinn. Wenn die Hand das Gesicht
 verdeckt, schätzt die App die Zone aus Nase, Augen und Ohren der Körperhaltung.
 Ausgelöst wird, sobald ein Handpunkt oder ein Handgelenk in der Zone liegt oder

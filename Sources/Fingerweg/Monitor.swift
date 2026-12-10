@@ -79,13 +79,13 @@ final class MonitorView: NSView {
             NSBezierPath(ovalIn: CGRect(x: p.x - radius, y: p.y - radius, width: 2 * radius, height: 2 * radius)).fill()
         }
 
-        if let face = sighting.face {
+        for face in sighting.faces {
             NSColor.white.withAlphaComponent(0.6).setStroke()
             let path = NSBezierPath(rect: map(face))
             path.lineWidth = 1
             path.stroke()
         }
-        if let head = analysis.head {
+        for head in analysis.heads {
             (analysis.touching ? NSColor.systemRed : NSColor.systemGreen).setStroke()
             let path = NSBezierPath(rect: map(head))
             path.lineWidth = 3
@@ -97,23 +97,25 @@ final class MonitorView: NSView {
             (.rightShoulder, .rightElbow), (.rightElbow, .rightWrist), (.neck, .nose),
         ]
         NSColor.systemTeal.setStroke()
-        for (a, b) in bones {
-            guard let pa = sighting.body[a], let pb = sighting.body[b] else { continue }
-            let path = NSBezierPath()
-            path.move(to: map(pa))
-            path.line(to: map(pb))
-            path.lineWidth = 2
-            path.stroke()
+        for body in sighting.bodies {
+            for (a, b) in bones {
+                guard let pa = body[a], let pb = body[b] else { continue }
+                let path = NSBezierPath()
+                path.move(to: map(pa))
+                path.line(to: map(pb))
+                path.lineWidth = 2
+                path.stroke()
+            }
+            for point in body.values { dot(map(point), .systemTeal, radius: 4) }
         }
-        for point in sighting.body.values { dot(map(point), .systemTeal, radius: 4) }
         for hand in sighting.hands {
             for point in hand { dot(map(point), .systemYellow) }
         }
         for point in analysis.hits { dot(map(point), .systemRed, radius: 7) }
         ctx.restoreGState()
 
-        let face = sighting.face != nil ? "Gesicht ✓" : "Gesicht –"
-        let body = sighting.body.isEmpty ? "Körper –" : "Körper ✓"
+        let face = "Gesichter: \(sighting.faces.count)"
+        let body = "Körper: \(sighting.bodies.count)"
         let hands = "Hände: \(sighting.hands.count)"
         let verdict = analysis.reason.map { "● \($0)" } ?? "○ frei"
         text("\(face)    \(body)    \(hands)    \(verdict)", at: CGPoint(x: 16, y: 30),
