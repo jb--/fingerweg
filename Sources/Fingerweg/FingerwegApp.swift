@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import CoreGraphics
 import ServiceManagement
 
 @main
@@ -31,6 +32,25 @@ final class FingerwegDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var hitStreak = 0
     private var lastTouch: Date?
     private var releaseTimer: Timer?
+    private var television: TelevisionGate?
+    private var televisionTimer: Timer?
+    private var televisionCameraError: String?
+    private var televisionDisplayID: CGDirectDisplayID?
+
+    private var viewerCount: Int {
+        let saved = defaults.integer(forKey: "tv-viewers")
+        return TelevisionGate.viewerRange.contains(saved) ? saved : 1
+    }
+
+    private var televisionScreen: NSScreen? {
+        let screens = NSScreen.screens
+        if let televisionDisplayID {
+            return screens.first { $0.displayID == televisionDisplayID }
+        }
+        return screens.first { screen in
+            screen.displayID.map { CGDisplayIsBuiltin($0) == 0 } ?? false
+        } ?? screens.first
+    }
 
     private var enabled: Bool {
         get { defaults.object(forKey: "enabled") as? Bool ?? true }
@@ -70,9 +90,29 @@ final class FingerwegDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         camera.stop()
     }
 
+    func applicationDidChangeScreenParameters(_ notification: Notification) {
+        refreshTelevision()
+    }
+
     // MARK: Detection
 
     private func handle(_ sighting: Sighting) {
+        if television != nil {
+            if televisionCameraError == nil {
+                television?.observe(sighting.television, now: ProcessInfo.processInfo.systemUptime)
+            }
+            if monitor.isOpen {
+                let hits = sighting.television?.mouthHits ?? []
+                monitor.update(sighting,
+                               analysis: Analysis(mouths: sighting.television?.mouths ?? [],
+                                                  reason: hits.isEmpty ? nil : "Finger am Mund", hits: hits),
+                               status: "")
+            }
+            refreshTelevision()
+            return
+        }
+        guard sighting.television == nil else { return }
+
         let analysis = Detector.analyze(sighting, settings: settings)
         if analysis.touching {
             hitStreak += 1
@@ -108,31 +148,74 @@ final class FingerwegDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// Runs the camera while detection is on or the monitor is open.
+    private func refreshTelevision() {
+        guard let television else { return }
+        let state = television.status(at: ProcessInfo.processInfo.systemUptime)
+        if state == .unlocked, televisionCameraError == nil {
+            blackout.hideTelevision()
+            if monitor.isOpen { monitor.updateStatus("TV-Modus · Bild frei") }
+            return
+        }
+
+        let message: String
+        switch state {
+        case .waitingForCamera: message = "Warte auf die Kamera."
+        case .wrongFaceCount(let visible): message = "Gesichter im Bild: \(visible) / \(television.expectedViewers)"
+        case .mouthNotVisible: message = "Alle Gesichter und Münder müssen gut sichtbar sein."
+        case .fingerAtMouth: message = "Finger aus dem Mund nehmen."
+        case .checking, .unlocked: message = "Kurz stillhalten …"
+        }
+        let detail = televisionCameraError ?? message
+        if monitor.isOpen { monitor.updateStatus("TV-Modus · \(detail)") }
+        if let televisionScreen {
+            blackout.showTelevision(on: televisionScreen, message: detail, target: self,
+                                     stopAction: #selector(stopTelevision(_:)))
+        } else {
+            blackout.hideTelevision()
+        }
+    }
+
+    /// Runs the camera while either mode or the monitor needs it.
     private func updateCamera() {
-        guard enabled || monitor.isOpen else {
+        guard enabled || television != nil || monitor.isOpen else {
             camera.stop()
             return
         }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
             do {
-                try camera.start(deviceID: defaults.string(forKey: "camera"))
+                let changed = try camera.start(deviceID: defaults.string(forKey: "camera"),
+                                               televisionMode: television != nil)
+                if let television, changed || televisionCameraError != nil {
+                    self.television = TelevisionGate(expectedViewers: television.expectedViewers,
+                                                     startedAt: ProcessInfo.processInfo.systemUptime)
+                }
+                televisionCameraError = nil
+                refreshTelevision()
             } catch {
-                showError("Die Kamera konnte nicht gestartet werden.", detail: error.localizedDescription)
+                reportCameraError("Die Kamera konnte nicht gestartet werden.", detail: error.localizedDescription)
             }
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .video) { _ in
                 DispatchQueue.main.async { self.updateCamera() }
             }
         default:
-            showError("Fingerweg darf die Kamera nicht benutzen.",
-                      detail: "Erlaube den Zugriff unter Systemeinstellungen → Datenschutz & Sicherheit → Kamera und starte Fingerweg neu.")
+            reportCameraError("Fingerweg darf die Kamera nicht benutzen.",
+                              detail: "Erlaube den Zugriff unter Systemeinstellungen → Datenschutz & Sicherheit → Kamera und starte Fingerweg neu.")
+        }
+    }
+
+    private func reportCameraError(_ message: String, detail: String) {
+        if television != nil {
+            televisionCameraError = message
+            refreshTelevision()
+        } else {
+            showError(message, detail: detail)
         }
     }
 
     private func updateIcon() {
-        let name = enabled ? "hand.raised" : "hand.raised.slash"
+        let name = television != nil ? "tv" : (enabled ? "hand.raised" : "hand.raised.slash")
         let image = NSImage(systemSymbolName: name, accessibilityDescription: "Fingerweg")
         image?.isTemplate = true
         statusItem?.button?.image = image
@@ -148,11 +231,12 @@ final class FingerwegDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(count)
         menu.addItem(.separator())
 
-        let toggle = item("Aktiv", #selector(toggleEnabled))
+        let toggle = item(television == nil ? "Aktiv" : "Aktiv (Standardmodus)", #selector(toggleEnabled))
         toggle.state = enabled ? .on : .off
         menu.addItem(toggle)
         menu.addItem(item("Monitor öffnen", #selector(openMonitor)))
-        menu.addItem(item("Schwarzbild testen", #selector(previewBlackout)))
+        if television == nil { menu.addItem(item("Schwarzbild testen", #selector(previewBlackout))) }
+        addSubmenu("TV-Modus", makeTelevisionMenu(), to: menu)
         menu.addItem(.separator())
 
         let cameraMenu = NSMenu()
@@ -190,6 +274,41 @@ final class FingerwegDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(login)
         menu.addItem(NSMenuItem(title: "Fingerweg beenden", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+    }
+
+    private func makeTelevisionMenu() -> NSMenu {
+        let menu = NSMenu()
+        if let television {
+            let count = NSMenuItem(title: "Zuschauer: \(television.expectedViewers)", action: nil, keyEquivalent: "")
+            count.isEnabled = false
+            menu.addItem(count)
+            menu.addItem(item("TV-Modus beenden", #selector(stopTelevision(_:))))
+            return menu
+        }
+
+        let viewers = NSMenu()
+        for count in TelevisionGate.viewerRange {
+            let entry = item(count == 1 ? "1 Person" : "\(count) Personen", #selector(selectViewerCount(_:)))
+            entry.tag = count
+            entry.state = count == viewerCount ? .on : .off
+            viewers.addItem(entry)
+        }
+        addSubmenu("Zuschauer", viewers, to: menu)
+
+        let displays = NSMenu()
+        let automatic = item("Automatisch", #selector(selectTelevisionDisplay(_:)))
+        automatic.state = televisionDisplayID == nil ? .on : .off
+        displays.addItem(automatic)
+        for screen in NSScreen.screens {
+            guard let id = screen.displayID else { continue }
+            let entry = item(screen.localizedName, #selector(selectTelevisionDisplay(_:)))
+            entry.representedObject = id
+            entry.state = id == televisionDisplayID ? .on : .off
+            displays.addItem(entry)
+        }
+        addSubmenu("Bildschirm", displays, to: menu)
+        menu.addItem(item("TV-Modus starten", #selector(startTelevision)))
+        return menu
     }
 
     private func item(_ title: String, _ action: Selector) -> NSMenuItem {
@@ -235,7 +354,7 @@ final class FingerwegDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func previewBlackout() {
-        guard !blackout.isShown else { return }
+        guard television == nil, !blackout.isShown else { return }
         blackout.show(count: defaults.integer(forKey: todayKey))
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
             guard let self, self.releaseTimer == nil else { return }
@@ -245,6 +364,55 @@ final class FingerwegDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func selectCamera(_ sender: NSMenuItem) {
         defaults.set(sender.representedObject as? String, forKey: "camera")
+        if let television {
+            self.television = TelevisionGate(expectedViewers: television.expectedViewers,
+                                             startedAt: ProcessInfo.processInfo.systemUptime)
+            televisionCameraError = nil
+            refreshTelevision()
+        }
+        updateCamera()
+    }
+
+    @objc private func selectViewerCount(_ sender: NSMenuItem) {
+        defaults.set(sender.tag, forKey: "tv-viewers")
+    }
+
+    @objc private func selectTelevisionDisplay(_ sender: NSMenuItem) {
+        televisionDisplayID = sender.representedObject as? CGDirectDisplayID
+    }
+
+    @objc private func startTelevision() {
+        guard television == nil else { return }
+        guard televisionScreen != nil else {
+            showError("Der gewählte Bildschirm ist nicht verfügbar.",
+                      detail: "Wähle unter TV-Modus → Bildschirm einen angeschlossenen Bildschirm.")
+            return
+        }
+        television = TelevisionGate(expectedViewers: viewerCount, startedAt: ProcessInfo.processInfo.systemUptime)
+        releaseTimer?.invalidate()
+        releaseTimer = nil
+        blackout.hide()
+        updateIcon()
+        refreshTelevision()
+        updateCamera()
+
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshTelevision() }
+        }
+        televisionTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    @objc private func stopTelevision(_ sender: Any?) {
+        guard television != nil else { return }
+        televisionTimer?.invalidate()
+        televisionTimer = nil
+        television = nil
+        televisionCameraError = nil
+        hitStreak = 0
+        lastTouch = nil
+        blackout.hideTelevision()
+        updateIcon()
         updateCamera()
     }
 
@@ -262,5 +430,11 @@ final class FingerwegDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.informativeText = detail
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
+    }
+}
+
+private extension NSScreen {
+    var displayID: CGDirectDisplayID? {
+        (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
     }
 }

@@ -6,6 +6,7 @@ struct Sighting {
     var faces: [CGRect] = []
     var hands: [[CGPoint]] = []
     var bodies: [[Joint: CGPoint]] = []
+    var television: TelevisionFrame?
     var image: CGImage?
 
     enum Joint: CaseIterable {
@@ -23,6 +24,7 @@ struct DetectorSettings {
 
 struct Analysis {
     var heads: [CGRect] = []
+    var mouths: [CGRect] = []
     var reason: String?
     var hits: [CGPoint] = []
 
