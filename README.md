@@ -35,6 +35,11 @@ signiert ist, kann macOS nach einem Neubau erneut fragen.
   liegt über dem Schwarz, damit du auch während einer Auslösung siehst, was
   passiert.
 - **Schwarzbild testen** zeigt das Schwarzbild drei Sekunden lang.
+- **TV-Modus** lässt dich vor dem Start 1 bis 4 Zuschauer und den Bildschirm
+  wählen. Verbinde den Fernseher als Bildschirm mit dem Mac. Unter
+  **Automatisch** verwendet Fingerweg den ersten externen Bildschirm, sonst
+  den Hauptbildschirm. Richte die Kamera so aus, dass alle Gesichter zu sehen
+  sind.
 - **Bei Anmeldung starten** trägt Fingerweg als Anmeldeobjekt ein. Verlangt
   macOS eine Bestätigung, öffnen sich die Systemeinstellungen unter
   Allgemein → Anmeldeobjekte. Richte den Autostart aus der installierten App in
@@ -57,3 +62,11 @@ Gesichtsrechteck, erweitert um Haare, Ohren und Kinn. Wenn die Hand das Gesicht
 verdeckt, schätzt die App die Zone aus Nase, Augen und Ohren der Körperhaltung.
 Ausgelöst wird, sobald ein Handpunkt oder ein Handgelenk in der Zone liegt oder
 ein Ellbogen über Schulter- und Kopfhöhe steht.
+
+Im **TV-Modus** bleibt der gewählte Bildschirm beim Start schwarz. Das Bild
+wird nach rund 0,6 Sekunden freigegeben, wenn genau die eingestellte Anzahl
+an Gesichtern im Kamerabild ist, alle Mundbereiche erkennbar sind und kein
+Fingerpunkt darin liegt. Erkennt die Kamera einen Finger am Mund, zu viele
+oder zu wenige Gesichter oder liefert sie keine frischen Bilder, wird der
+Bildschirm wieder abgedeckt. Beenden kannst du den Modus auf dem Schwarzbild
+oder im Menü. Die Erkennung läuft wie im Standardmodus lokal.

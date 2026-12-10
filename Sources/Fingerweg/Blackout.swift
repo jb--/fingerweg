@@ -1,11 +1,12 @@
 import AppKit
 
-/// Black windows over every screen, shown while a hand is at the head.
+/// Black windows for the standard and television modes.
 @MainActor
 final class Blackout {
     static let level = NSWindow.Level.screenSaver
     private var windows: [NSWindow] = []
     private var lastSaying: String?
+    private var televisionWindow: NSWindow?
 
     var isShown: Bool { !windows.isEmpty }
 
@@ -14,7 +15,9 @@ final class Blackout {
         guard windows.isEmpty else { return }
         let saying = Sayings.all.filter { $0 != lastSaying }.randomElement() ?? Sayings.all[0]
         lastSaying = saying
-        windows = NSScreen.screens.map { makeWindow(for: $0, saying: saying, count: count) }
+        windows = NSScreen.screens.map {
+            makeWindow(for: $0, content: BlackoutView(saying: saying, count: count), alpha: 0)
+        }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.15
             for window in windows { window.animator().alphaValue = 1 }
@@ -32,18 +35,70 @@ final class Blackout {
         })
     }
 
-    private func makeWindow(for screen: NSScreen, saying: String, count: Int) -> NSWindow {
+    func showTelevision(on screen: NSScreen, message: String, target: AnyObject, stopAction: Selector) {
+        if let window = televisionWindow, let view = window.contentView as? TelevisionBlackoutView {
+            if window.frame != screen.frame { window.setFrame(screen.frame, display: true) }
+            view.update(message: message)
+            return
+        }
+        let view = TelevisionBlackoutView(message: message, target: target, stopAction: stopAction)
+        televisionWindow = makeWindow(for: screen, content: view, alpha: 1)
+    }
+
+    func hideTelevision() {
+        televisionWindow?.orderOut(nil)
+        televisionWindow = nil
+    }
+
+    private func makeWindow(for screen: NSScreen, content: NSView, alpha: CGFloat) -> NSWindow {
         let window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.level = Self.level
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         window.backgroundColor = .black
-        window.alphaValue = 0
+        window.alphaValue = alpha
         window.hasShadow = false
-        window.contentView = BlackoutView(saying: saying, count: count)
+        window.contentView = content
         window.setFrame(screen.frame, display: false)
         window.orderFrontRegardless()
         return window
+    }
+}
+
+private final class TelevisionBlackoutView: NSView {
+    private let detail = NSTextField(labelWithString: "")
+
+    init(message: String, target: AnyObject, stopAction: Selector) {
+        super.init(frame: .zero)
+
+        let title = NSTextField(labelWithString: "TV-Modus · Bild gesperrt")
+        title.font = .systemFont(ofSize: 36, weight: .semibold)
+        title.textColor = .white
+        title.alignment = .center
+        detail.font = .systemFont(ofSize: 22)
+        detail.textColor = NSColor(white: 0.8, alpha: 1)
+        detail.alignment = .center
+        update(message: message)
+
+        let stop = NSButton(title: "TV-Modus beenden", target: target, action: stopAction)
+        let stack = NSStackView(views: [title, detail, stop])
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        stack.spacing = 18
+        stack.setCustomSpacing(32, after: detail)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            stack.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -32),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    func update(message: String) {
+        if detail.stringValue != message { detail.stringValue = message }
     }
 }
 

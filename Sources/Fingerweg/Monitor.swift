@@ -34,6 +34,12 @@ final class Monitor: NSObject, NSWindowDelegate {
         view.needsDisplay = true
     }
 
+    func updateStatus(_ status: String) {
+        guard view.status != status else { return }
+        view.status = status
+        view.needsDisplay = true
+    }
+
     func windowWillClose(_ notification: Notification) {
         onClose?()
     }
@@ -85,9 +91,9 @@ final class MonitorView: NSView {
             path.lineWidth = 1
             path.stroke()
         }
-        for head in analysis.heads {
+        for zone in analysis.heads + analysis.mouths {
             (analysis.touching ? NSColor.systemRed : NSColor.systemGreen).setStroke()
-            let path = NSBezierPath(rect: map(head))
+            let path = NSBezierPath(rect: map(zone))
             path.lineWidth = 3
             path.stroke()
         }

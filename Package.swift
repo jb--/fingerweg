@@ -4,5 +4,8 @@ import PackageDescription
 let package = Package(
     name: "Fingerweg",
     platforms: [.macOS(.v14)],
-    targets: [.executableTarget(name: "Fingerweg")]
+    targets: [
+        .executableTarget(name: "Fingerweg"),
+        .testTarget(name: "FingerwegTests", dependencies: ["Fingerweg"]),
+    ]
 )

@@ -4,18 +4,23 @@ import Vision
 
 /// Runs the camera and Vision on a background queue and hands each analysed
 /// frame to `onSighting` on the main queue, about ten times a second.
-/// Faces, hands and body poses are collected for everyone in the picture.
+/// Collects faces and hands, together with body poses or lip landmarks for the active mode.
 final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+    private static let fingerJoints: [VNHumanHandPoseObservation.JointName] = [
+        .thumbTip, .thumbIP, .indexTip, .indexDIP, .middleTip, .middleDIP,
+        .ringTip, .ringDIP, .littleTip, .littleDIP,
+    ]
+
     var onSighting: ((Sighting) -> Void)?
 
     private let session = AVCaptureSession()
     private let output = AVCaptureVideoDataOutput()
     private let queue = DispatchQueue(label: "fingerweg.camera")
     private let ciContext = CIContext()
-    private var lastFrame: CFAbsoluteTime = 0
+    private var lastFrame: TimeInterval = 0
     private var input: AVCaptureDeviceInput?
-    // Read on the camera queue, written from main. A stale read costs one frame.
     private var wantsImage = false
+    private var televisionMode = false
 
     static var devices: [AVCaptureDevice] {
         AVCaptureDevice.DiscoverySession(
@@ -32,33 +37,49 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         output.setSampleBufferDelegate(self, queue: queue)
     }
 
-    var isRunning: Bool { session.isRunning }
-
     func setWantsImage(_ value: Bool) {
         queue.async { self.wantsImage = value }
     }
 
-    /// Starts the camera with the given device, or the built-in one.
-    func start(deviceID: String?) throws {
+    /// Starts the selected camera and reports whether the input or analysis mode changed.
+    func start(deviceID: String?, televisionMode: Bool) throws -> Bool {
         let devices = Self.devices
         guard let device = devices.first(where: { $0.uniqueID == deviceID })
             ?? devices.first(where: { $0.deviceType == .builtInWideAngleCamera })
             ?? devices.first
         else { throw CameraError.noCamera }
 
-        if input?.device.uniqueID != device.uniqueID {
-            let newInput = try AVCaptureDeviceInput(device: device)
-            session.beginConfiguration()
-            if let input { session.removeInput(input) }
-            if session.canAddInput(newInput) { session.addInput(newInput) }
-            if session.outputs.isEmpty, session.canAddOutput(output) { session.addOutput(output) }
-            session.sessionPreset = session.canSetSessionPreset(.vga640x480) ? .vga640x480 : .medium
-            session.commitConfiguration()
-            input = newInput
+        let changed = try queue.sync {
+            let inputChanged = input?.device.uniqueID != device.uniqueID
+            let modeChanged = self.televisionMode != televisionMode
+            if inputChanged {
+                let newInput = try AVCaptureDeviceInput(device: device)
+                session.beginConfiguration()
+                defer { session.commitConfiguration() }
+                if let input { session.removeInput(input) }
+                guard session.canAddInput(newInput) else {
+                    if let input, session.canAddInput(input) { session.addInput(input) }
+                    throw CameraError.configurationFailed
+                }
+                session.addInput(newInput)
+                if session.outputs.isEmpty {
+                    guard session.canAddOutput(output) else {
+                        session.removeInput(newInput)
+                        if let input, session.canAddInput(input) { session.addInput(input) }
+                        throw CameraError.configurationFailed
+                    }
+                    session.addOutput(output)
+                }
+                session.sessionPreset = session.canSetSessionPreset(.vga640x480) ? .vga640x480 : .medium
+                input = newInput
+            }
+            self.televisionMode = televisionMode
+            return inputChanged || modeChanged
         }
-        if !session.isRunning {
-            queue.async { self.session.startRunning() }
+        queue.async {
+            if !self.session.isRunning { self.session.startRunning() }
         }
+        return changed
     }
 
     func stop() {
@@ -66,7 +87,7 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        let now = CFAbsoluteTimeGetCurrent()
+        let now = ProcessInfo.processInfo.systemUptime
         guard now - lastFrame >= 0.09, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         lastFrame = now
 
@@ -75,9 +96,13 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         hands.maximumHandCount = 8
         let body = VNDetectHumanBodyPoseRequest()
         let handler = VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .up)
-        try? handler.perform([faces, hands, body])
-
         var sighting = Sighting()
+        if televisionMode {
+            sighting.television = try? televisionFrame(capturedAt: now, faces: faces, hands: hands, handler: handler)
+        } else {
+            try? handler.perform([faces, hands, body])
+        }
+
         sighting.faces = (faces.results ?? []).map(\.boundingBox)
         sighting.hands = (hands.results ?? []).map { hand in
             ((try? hand.recognizedPoints(.all)) ?? [:]).values
@@ -101,12 +126,42 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
 
         DispatchQueue.main.async { self.onSighting?(sighting) }
     }
+
+    private func televisionFrame(capturedAt: TimeInterval, faces: VNDetectFaceRectanglesRequest,
+                                 hands: VNDetectHumanHandPoseRequest, handler: VNImageRequestHandler) throws -> TelevisionFrame {
+        try handler.perform([faces, hands])
+        let visibleFaces = faces.results ?? []
+        var mouths: [CGRect] = []
+        if !visibleFaces.isEmpty {
+            let landmarks = VNDetectFaceLandmarksRequest()
+            landmarks.inputFaceObservations = visibleFaces
+            try handler.perform([landmarks])
+            mouths = (landmarks.results ?? []).compactMap { face in
+                guard let lips = face.landmarks?.outerLips else { return nil }
+                return TelevisionFrame.mouthZone(lips: lips.normalizedPoints, in: face.boundingBox)
+            }
+        }
+        let fingers = try (hands.results ?? []).flatMap { hand in
+            let points = try hand.recognizedPoints(.all)
+            return Self.fingerJoints.compactMap { joint -> CGPoint? in
+                guard let point = points[joint], point.confidence > 0.3 else { return nil }
+                return point.location
+            }
+        }
+        return TelevisionFrame(capturedAt: capturedAt, faceCount: visibleFaces.count,
+                               mouths: mouths, fingers: fingers)
+    }
 }
 
 enum CameraError: LocalizedError {
-    case noCamera
+    case noCamera, configurationFailed
 
-    var errorDescription: String? { "Es wurde keine Kamera gefunden." }
+    var errorDescription: String? {
+        switch self {
+        case .noCamera: "Es wurde keine Kamera gefunden."
+        case .configurationFailed: "Die Kamera konnte nicht eingerichtet werden."
+        }
+    }
 }
 
 private extension Sighting.Joint {
