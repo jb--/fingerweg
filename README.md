@@ -1,5 +1,11 @@
 # Fingerweg
 
+*English: a macOS menu bar app that blacks out every screen while your hand
+touches your face, hair or mouth. It watches you through the camera; frames
+are analysed locally with Apple's Vision framework and never stored. Build it
+with `./macOS/build-app.sh` on macOS 14+. License: 0BSD (do anything, no attribution required),
+no warranty.*
+
 Fingerweg ist eine macOS-Menüleisten-App, die dir abgewöhnt, mit den Händen an
 Gesicht, Haare, Hinterkopf oder Mund zu gehen. Sie beobachtet dich über die
 Kamera. Bleibt eine Hand gut 0,3 Sekunden am Kopf, werden alle Bildschirme
@@ -66,3 +72,15 @@ Gesichtsrechteck, erweitert um Haare, Ohren und Kinn. Wenn die Hand das Gesicht
 verdeckt, schätzt die App die Zone aus Nase, Augen und Ohren der Körperhaltung.
 Ausgelöst wird, sobald ein Handpunkt oder ein Handgelenk in der Zone liegt oder
 ein Ellbogen über Schulter- und Kopfhöhe steht.
+
+## Datenschutz
+
+Fingerweg hat keinen Netzwerkcode. Kamerabilder werden im Speicher ausgewertet
+und verworfen; gespeichert werden nur die Einstellungen und der Tageszähler in
+den macOS-Benutzereinstellungen.
+
+## Lizenz und Haftung
+
+[0BSD](LICENSE): Du darfst mit dem Code machen, was du willst, auch ohne
+Namensnennung. Die Software kommt ohne Gewähr. Fingerweg ist ein Spaßprojekt,
+kein Medizinprodukt und keine Therapie.
